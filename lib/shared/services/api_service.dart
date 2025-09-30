@@ -199,6 +199,13 @@ class ApiService {
     String? password,
     String? passwordConfirmation,
   }) async {
+    final currentLogin = await _getCurrentUserLogin();
+    if (currentLogin == null) {
+      throw Exception(ErrorMessages.userNotAuthenticated);
+    }
+
+    final user = await getUser(currentLogin);
+
     final Map<String, dynamic> userData = {};
     if (login != null) userData['login'] = login;
     if (name != null) userData['name'] = name;
@@ -208,12 +215,14 @@ class ApiService {
     }
 
     final response = await http.patch(
-      Uri.parse('${AppConstants.baseUrl}/users/1'), 
+      Uri.parse('${AppConstants.baseUrl}/users/${user.id}'), 
       headers: _headers,
       body: json.encode({'user': userData}),
     );
 
-    return _handleResponse(response, User.fromJson);
+    final updatedUser = _handleResponse(response, User.fromJson);
+    await _saveCurrentUserLogin(updatedUser.login);
+    return updatedUser;
   }
 
   Future<List<User>> getUsers({int? page, String? search}) async {
@@ -238,11 +247,39 @@ class ApiService {
     return _handleResponse(response, User.fromJson);
   }
 
-  Future<void> deleteUser() async {
-    await http.delete(
-      Uri.parse('${AppConstants.baseUrl}/users/1'),
+  Future<void> deleteCurrentUser() async {
+    final currentLogin = await _getCurrentUserLogin();
+    if (currentLogin == null) {
+      throw Exception(ErrorMessages.userNotAuthenticated);
+    }
+
+    final user = await getUser(currentLogin);
+
+    final response = await http.delete(
+      Uri.parse('${AppConstants.baseUrl}/users/${user.id}'),
       headers: _headers,
     );
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return;
+    }
+
+    String errorMessage;
+    try {
+      final errorData = json.decode(response.body);
+      if (errorData is Map<String, dynamic> && errorData.containsKey('error')) {
+        errorMessage = errorData['error'].toString();
+      } else {
+        errorMessage = response.body;
+      }
+    } catch (e) {
+      errorMessage = ErrorMessages.withStatusCode(
+        ErrorMessages.serverResponseProcessingError,
+        response.statusCode,
+      );
+    }
+
+    throw Exception(errorMessage);
   }
 
 

@@ -125,4 +125,25 @@ class AuthService {
       ));
     }
   }
+
+  Future<void> deleteAccount(String password) async {
+    final login = _currentUserLogin;
+    if (!isAuthenticated || login == null) {
+      throw Exception(ErrorMessages.userNotAuthenticated);
+    }
+
+    try {
+      await _apiService.createSession(login, password);
+      await _apiService.deleteCurrentUser();
+      _currentUserLogin = null;
+      await _apiService.clearSession();
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(AppConstants.currentUserLoginKey);
+    } catch (e) {
+      throw Exception(ErrorMessages.withDetails(
+        ErrorMessages.deleteAccountError,
+        e.toString(),
+      ));
+    }
+  }
 }

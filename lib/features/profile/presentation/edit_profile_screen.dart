@@ -19,9 +19,11 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   final _nameController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
+  final _deletePasswordController = TextEditingController();
   final _authService = AuthService();
   
   bool _isLoading = false;
+  bool _isDeletingAccount = false;
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
 
@@ -42,10 +44,12 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     _nameController.dispose();
     _passwordController.dispose();
     _confirmPasswordController.dispose();
+    _deletePasswordController.dispose();
     super.dispose();
   }
 
   Future<void> _updateProfile() async {
+    if (_isDeletingAccount) return;
     if (!_formKey.currentState!.validate()) return;
 
     setState(() {
@@ -135,6 +139,174 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
           _isLoading = false;
         });
       }
+    }
+  }
+
+  Future<void> _onDeleteAccountPressed() async {
+    if (_isDeletingAccount) return;
+
+    final confirmed = await _showDeleteConfirmationDialog();
+    if (confirmed != true) return;
+
+    final password = await _showPasswordConfirmationDialog();
+    if (password == null) return;
+
+    await _performDeleteAccount(password);
+  }
+
+  Future<bool?> _showDeleteConfirmationDialog() {
+    return showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        final theme = Theme.of(dialogContext);
+        return AlertDialog(
+          title: const Text(UIStrings.deleteAccountConfirmTitle),
+          content: const Text(UIStrings.deleteAccountConfirmMessage),
+          actions: [
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: theme.colorScheme.secondary,
+                foregroundColor: theme.colorScheme.onSecondary,
+              ),
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text(UIStrings.cancelButton),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: theme.colorScheme.error,
+                foregroundColor: theme.colorScheme.onError,
+              ),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text(UIStrings.confirmDeleteButton),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Future<String?> _showPasswordConfirmationDialog() async {
+    String? errorText;
+    bool obscurePassword = true;
+
+    final result = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) {
+        final theme = Theme.of(dialogContext);
+        return StatefulBuilder(
+          builder: (context, setState) {
+            return AlertDialog(
+              title: const Text(UIStrings.deleteAccountPasswordTitle),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(UIStrings.deleteAccountPasswordMessage),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: _deletePasswordController,
+                    obscureText: obscurePassword,
+                    decoration: InputDecoration(
+                      labelText: UIStrings.passwordLabel,
+                      hintText: UIStrings.deleteAccountPasswordHint,
+                      prefixIcon: const Icon(Icons.lock_outline),
+                      errorText: errorText,
+                      suffixIcon: IconButton(
+                        icon: Icon(
+                          obscurePassword
+                              ? Icons.visibility
+                              : Icons.visibility_off,
+                        ),
+                        onPressed: () {
+                          setState(() {
+                            obscurePassword = !obscurePassword;
+                          });
+                        },
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              actions: [
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: theme.colorScheme.secondary,
+                    foregroundColor: theme.colorScheme.onSecondary,
+                  ),
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  child: const Text(UIStrings.cancelButton),
+                ),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: theme.colorScheme.error,
+                    foregroundColor: theme.colorScheme.onError,
+                  ),
+                  onPressed: () {
+                    final password = _deletePasswordController.text.trim();
+                    if (password.isEmpty) {
+                      setState(() {
+                        errorText = ErrorMessages.fieldRequired;
+                      });
+                      return;
+                    }
+                    Navigator.of(dialogContext).pop(password);
+                  },
+                  child: const Text(UIStrings.confirmDeleteButton),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    _deletePasswordController.clear();
+    return result;
+  }
+
+  Future<void> _performDeleteAccount(String password) async {
+    setState(() {
+      _isDeletingAccount = true;
+    });
+
+    try {
+      await _authService.deleteAccount(password);
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(UIStrings.accountDeletedSuccess),
+          backgroundColor: Colors.green,
+        ),
+      );
+
+      await Future.delayed(const Duration(milliseconds: 400));
+
+      if (!mounted) return;
+
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (context) => const LoginScreen()),
+        (route) => false,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isDeletingAccount = false;
+      });
+
+      final rawMessage = e.toString().replaceFirst('Exception: ', '');
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            rawMessage.isNotEmpty
+                ? rawMessage
+                : ErrorMessages.deleteAccountError,
+          ),
+          backgroundColor: Colors.red,
+        ),
+      );
     }
   }
 
@@ -265,7 +437,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                   prefixIcon: Icon(Icons.person),
                 ),
                 validator: _validateLogin,
-                enabled: !_isLoading,
+                enabled: !_isLoading && !_isDeletingAccount,
               ),
               const SizedBox(height: 16),
 
@@ -278,7 +450,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                   prefixIcon: Icon(Icons.badge),
                 ),
                 validator: _validateName,
-                enabled: !_isLoading,
+                enabled: !_isLoading && !_isDeletingAccount,
               ),
               const SizedBox(height: 24),
 
@@ -318,7 +490,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                 ),
                 obscureText: _obscurePassword,
                 validator: _validatePassword,
-                enabled: !_isLoading,
+                enabled: !_isLoading && !_isDeletingAccount,
                 onChanged: (value) {
                   // Limpa confirmação se senha for alterada
                   if (_confirmPasswordController.text.isNotEmpty) {
@@ -350,7 +522,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                 ),
                 obscureText: _obscureConfirmPassword,
                 validator: _validateConfirmPassword,
-                enabled: !_isLoading,
+                enabled: !_isLoading && !_isDeletingAccount,
               ),
               const SizedBox(height: 32),
 
@@ -382,7 +554,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                 width: double.infinity,
                 height: 48,
                 child: ElevatedButton.icon(
-                  onPressed: _isLoading ? null : _updateProfile,
+                  onPressed: (_isLoading || _isDeletingAccount) ? null : _updateProfile,
                   icon: _isLoading
                       ? const SizedBox(
                           width: 16,
@@ -392,6 +564,40 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                       : const Icon(Icons.save),
                   label: Text(
                     _isLoading ? 'Salvando...' : UIStrings.saveButton,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Divider(color: Colors.grey[300]),
+              const SizedBox(height: 16),
+              SizedBox(height: MediaQuery.of(context).size.height * 0.1),
+              SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Theme.of(context).colorScheme.error,
+                    foregroundColor: Theme.of(context).colorScheme.onError,
+                  ),
+                  onPressed: (_isLoading || _isDeletingAccount)
+                      ? null
+                      : _onDeleteAccountPressed,
+                  icon: _isDeletingAccount
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                          ),
+                        )
+                      : const Icon(Icons.delete_forever_outlined),
+                  label: Text(
+                    UIStrings.deleteAccountButton,
                     style: const TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w600,
