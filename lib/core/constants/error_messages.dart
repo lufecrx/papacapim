@@ -10,6 +10,7 @@ class ErrorMessages {
   static const String userNotAuthenticated = 'Usuário não autenticado';
   static const String logoutError = 'Erro ao fazer logout';
   static const String profileUpdateError = 'Erro ao atualizar perfil';
+  static const String deleteAccountError = 'Erro ao excluir conta';
 
   // Erros de rede e API
   static const String serverDataProcessingError = 'Erro ao processar dados do servidor';
@@ -29,6 +30,7 @@ class ErrorMessages {
   static const String createPostError = 'Erro ao criar post';
   static const String loadRepliesError = 'Erro ao carregar respostas';
   static const String likeError = 'Erro ao curtir';
+  static const String deletePostError = 'Erro ao excluir postagem';
 
   // Erros de busca e usuários
   static const String searchError = 'Erro na busca';
