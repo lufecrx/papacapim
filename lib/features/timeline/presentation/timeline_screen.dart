@@ -264,14 +264,19 @@ class _TimelineScreenState extends State<TimelineScreen> with TickerProviderStat
           final post = posts[index];
           return PostCard(
             post: post,
-            onTap: () {
-              Navigator.of(context).push(
+            onTap: () async {
+              final deleted = await Navigator.of(context).push<bool>(
                 MaterialPageRoute(
                   builder: (context) => PostDetailScreen(post: post),
                 ),
               );
+
+              if (deleted == true) {
+                _refreshPosts();
+              }
             },
             onRefresh: _refreshPosts,
+            onDeleted: _refreshPosts,
           );
         },
       ),

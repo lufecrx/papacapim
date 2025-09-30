@@ -76,7 +76,11 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
         children: [
           PostCard(
             post: widget.post,
-            onRefresh: _loadReplies,
+            onDeleted: () {
+              if (mounted) {
+                Navigator.of(context).pop(true);
+              }
+            },
           ),
           
           Container(
@@ -186,14 +190,19 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
           final reply = _replies[index];
           return PostCard(
             post: reply,
-            onTap: () {
-              Navigator.of(context).push(
+            onTap: () async {
+              final deleted = await Navigator.of(context).push<bool>(
                 MaterialPageRoute(
                   builder: (context) => PostDetailScreen(post: reply),
                 ),
               );
+
+              if (deleted == true && mounted) {
+                await _loadReplies();
+              }
             },
             onRefresh: _loadReplies,
+            onDeleted: _loadReplies,
           );
         },
       ),

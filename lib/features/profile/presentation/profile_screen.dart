@@ -484,14 +484,19 @@ class _ProfileScreenState extends State<ProfileScreen> with TickerProviderStateM
         final post = _userPosts[index];
         return PostCard(
           post: post,
-          onTap: () {
-            Navigator.of(context).push(
+          onTap: () async {
+            final deleted = await Navigator.of(context).push<bool>(
               MaterialPageRoute(
                 builder: (context) => PostDetailScreen(post: post),
               ),
             );
+
+            if (deleted == true && mounted) {
+              await _loadUserPosts();
+            }
           },
           onRefresh: _loadUserPosts,
+          onDeleted: _loadUserPosts,
         );
       },
     );

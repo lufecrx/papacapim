@@ -10,12 +10,14 @@ class PostCard extends StatefulWidget {
   final Post post;
   final VoidCallback? onTap;
   final VoidCallback? onRefresh;
+  final VoidCallback? onDeleted;
 
   const PostCard({
     super.key,
     required this.post,
     this.onTap,
     this.onRefresh,
+    this.onDeleted,
   });
 
   @override
@@ -29,10 +31,15 @@ class _PostCardState extends State<PostCard> {
   bool _isLiked = false;
   int _likeCount = 0;
   bool _isLikeLoading = false;
+  bool _isOwnPost = false;
+  bool _isDeletingPost = false;
+
+  static const String _deleteAction = 'delete';
 
   @override
   void initState() {
     super.initState();
+    _isOwnPost = _authService.currentUserLogin == widget.post.userLogin;
     _loadLikes();
   }
 
@@ -46,10 +53,125 @@ class _PostCardState extends State<PostCard> {
         final userLogin = currentUserLogin;
         _isLiked = userLogin != null && 
             likes.where((like) => like.userLogin == userLogin).isNotEmpty;
+        if (userLogin != null) {
+          _isOwnPost = userLogin == widget.post.userLogin;
+        }
       });
     } catch (e) {
       // Lida com erros silenciosamente
     }
+  }
+
+  Future<void> _confirmDeletePost() async {
+    if (_isDeletingPost) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        final theme = Theme.of(dialogContext);
+        return AlertDialog(
+          title: const Text(UIStrings.deletePostConfirmTitle),
+          content: const Text(UIStrings.deletePostConfirmMessage),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text(UIStrings.cancelButton),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: theme.colorScheme.error,
+                foregroundColor: theme.colorScheme.onError,
+              ),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text(UIStrings.confirmDeleteButton),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmed == true) {
+      await _performDeletePost();
+    }
+  }
+
+  Future<void> _performDeletePost() async {
+    if (_isDeletingPost) return;
+
+    setState(() {
+      _isDeletingPost = true;
+    });
+
+    try {
+      await _apiService.deletePost(widget.post.id);
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(UIStrings.postDeletedSuccess),
+          backgroundColor: Colors.green,
+        ),
+      );
+
+      widget.onRefresh?.call();
+      widget.onDeleted?.call();
+    } catch (e) {
+      if (mounted) {
+        final rawMessage = e.toString().replaceFirst('Exception: ', '');
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              rawMessage.isNotEmpty
+                  ? ErrorMessages.withDetails(
+                      ErrorMessages.deletePostError,
+                      rawMessage,
+                    )
+                  : ErrorMessages.deletePostError,
+            ),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isDeletingPost = false;
+        });
+      }
+    }
+  }
+
+  Widget _buildOwnerMenu(BuildContext context) {
+    if (_isDeletingPost) {
+      return SizedBox(
+        width: 32,
+        height: 32,
+        child: Center(
+          child: SizedBox(
+            width: 18,
+            height: 18,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        ),
+      );
+    }
+
+    return PopupMenuButton<String>(
+      tooltip: UIStrings.deletePostButton,
+      onSelected: (value) {
+        if (value == _deleteAction) {
+          _confirmDeletePost();
+        }
+      },
+      itemBuilder: (context) => [
+        PopupMenuItem(
+          value: _deleteAction,
+          child: Text(UIStrings.deletePostButton),
+        ),
+      ],
+      icon: const Icon(Icons.more_vert),
+    );
   }
 
   Future<void> _toggleLike() async {
@@ -171,6 +293,11 @@ class _PostCardState extends State<PostCard> {
                         'Resposta',
                         style: TextStyle(fontSize: 12),
                       ),
+                    ),
+                  if (_isOwnPost)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 4),
+                      child: _buildOwnerMenu(context),
                     ),
                 ],
               ),
